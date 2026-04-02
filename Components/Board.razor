@@ -1,0 +1,139 @@
+@using System.Drawing
+@inject GameState State
+
+<HeadContent>
+    <style>
+        :root {
+            --board-bg:@ColorTranslator.ToHtml(BoardColor);
+            --player-1:@ColorTranslator.ToHtml(Player1Color);
+            --player-2:@ColorTranslator.ToHtml(Player2Color);
+            --bw:calc(@COLS*4.125em);
+            --bh:calc(@ROWS*4em);
+        }
+        .slot:nth-child(@COLS){border-top-right-radius: 1em;}
+        @for(int i=2;i<ROWS+1;i++){
+            @:.drop-@i { --d: @(1.5 + (.1 * (i - 2)))s; --h: @((i-1)*4)em }
+        }
+        @for(int i=0;i<COLS;i++){
+            @:.col-@i { --l: @(i * 4 + 1)em }
+        }
+    </style>
+</HeadContent>
+
+<article class="base">
+
+<nav>
+    @for (byte i = 0; i < COLS; i++){
+        var col = i;
+        <div title="Click to play a piece" @onclick="() => PlayPiece(col)">🔽</div>
+    }
+</nav>
+
+<div>
+    <div class="board">@for (var i = 0; i < SPACES; i++){
+        <div class="slot"></div>
+    }</div>
+    @for (var i = 0; i < SPACES; i++){
+        <div class="piece @pieces[i]"></div>
+    }
+</div>
+
+<article class="info">
+    @winnerMessage
+    <button style="@ResetStyle" @onclick="ResetGame">Reset the game</button>
+    <span class="alert-danger">@errorMessage</span>
+    <span class="alert-info">@CurrentTurn</span>
+</article>
+
+</article>
+@code {
+    public Color Player1Color { get; set; } = ColorTranslator.FromHtml("#ff7777");
+    public Color Player2Color { get; set; } = ColorTranslator.FromHtml("#7777ff");
+
+    [SupplyParameterFromQuery(Name = "bg")] public string rawBoardColor {get; set;} = string.Empty;
+    public Color BoardColor { get; set; } = ColorTranslator.FromHtml("#ffff77");
+
+    [SupplyParameterFromQuery(Name = "w")] public string rawCOLS {get; set;} = string.Empty;
+    private byte COLS = 7;
+
+    [SupplyParameterFromQuery(Name = "h")] public string rawROWS {get; set;} = string.Empty;
+    private byte ROWS = 6;
+
+    private byte SPACES => (byte)(COLS * ROWS);
+    private string[] pieces;
+    private string winnerMessage = string.Empty;
+    private string errorMessage = string.Empty;
+    private string CurrentTurn => (winnerMessage == string.Empty) ? $"Player {State.PlayerTurn}'s Turn" : "";
+    private string ResetStyle => (winnerMessage == string.Empty) ? "display: none;" : "";
+
+    public Board()
+    { 
+        pieces = new string[SPACES];
+    }
+    
+    protected override void OnInitialized()
+    {
+        BoardColor = GetColor(rawBoardColor);
+        COLS = GetSizeValue(rawCOLS, COLS);
+        ROWS = GetSizeValue(rawROWS, ROWS);
+        pieces = new string[SPACES]; 
+        State.SetBoard(COLS, ROWS); 
+        State.ResetBoard();
+    }
+
+    /// <param name="color">color to attempt to use</param><returns>if <paramref name="color"/> is a valid color string, the parsed color; else BoardColor</returns><summary>Takes a string and attempts to parse it as a color. If it errors, it attempts another parse this time prepended with '#'. If nothing results in a valid color, or the color is Color.Empty, BoardColor is returened</summary>
+    private Color GetColor(string color)
+    {
+        // this would be so much cooler in Erlang...
+        if(color == string.Empty || color == "") return BoardColor;
+        try 
+        {
+            var parsed = ColorTranslator.FromHtml(color);
+            if(parsed != Color.Empty) return parsed;
+            else return BoardColor;
+        } 
+        catch 
+        {
+            if(!color.StartsWith('#')) return GetColor("#"+color);
+            else return BoardColor;
+        }
+    }
+
+    private byte GetSizeValue(string val, byte target)
+    {
+        if(val == string.Empty || val == "") return target;
+        byte.TryParse(val, out byte parsed);
+        if(parsed == 0) return target;
+        return Math.Clamp(parsed, (byte)5, (byte)8);
+    }
+
+    private void PlayPiece(byte col)
+    {
+        errorMessage = string.Empty;
+        try
+        {
+            pieces[State.CurrentTurn] = $"player-{State.PlayerTurn} col-{col} drop-{State.PlayPiece((int)col)}";
+            winnerMessage=State.CheckForWin() switch
+            {
+                GameState.WinState.Player1_Wins=>"Player 1 Wins!",
+                GameState.WinState.Player2_Wins=>"Player 2 Wins!",
+                GameState.WinState.Tie=>"It's a tie!",
+                _=>""
+            };
+        }
+        catch (ArgumentException ex)
+        {
+            var m = ex.Message;
+            if(m != "Game is over" && m != "Invalid column" && m != "Column is full") throw ex;
+            errorMessage = m;
+        }
+    }
+
+    void ResetGame()
+    { 
+        State.ResetBoard(); 
+        winnerMessage = string.Empty; 
+        errorMessage = string.Empty; 
+        pieces = new string[SPACES];
+    }
+}
